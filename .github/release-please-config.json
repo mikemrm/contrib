@@ -12,6 +12,10 @@
     "packages": {
         "pdf/zfs_exporter": {
             "component": "pdf/zfs_exporter"
+        },
+        "element-hq/synapse": {
+            "component": "element-hq/synapse",
+            "initial-version": "0.1.0"
         }
     }
 }
