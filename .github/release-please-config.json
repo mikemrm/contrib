@@ -8,14 +8,14 @@
     "include-v-in-tag": true,
     "tag-separator": "@",
     "draft": true,
-    "force-tag-creation": false,
+    "force-tag-creation": true,
     "packages": {
         "pdf/zfs_exporter": {
             "component": "pdf/zfs_exporter"
         },
         "element-hq/synapse": {
             "component": "element-hq/synapse",
-            "initial-version": "0.1.0"
+            "initial-version": "0.1.1"
         }
     }
 }
