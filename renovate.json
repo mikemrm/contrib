@@ -1,7 +1,18 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
     "extends": [
-        "config:recommended"
+        "config:recommended",
+        ":semanticCommits"
+    ],
+    "packageRules": [
+        {
+            "description": "Image dependency updates use fix() so release-please cuts a release for the affected package",
+            "matchManagers": [
+                "dockerfile",
+                "custom.regex"
+            ],
+            "semanticCommitType": "fix"
+        }
     ],
     "customManagers": [
         {
