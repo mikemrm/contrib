@@ -1,0 +1,58 @@
+---
+name: Test changed packages
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  determine-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.changes.outputs.packages }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Determine changed packages
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only "$BASE_SHA"...HEAD > changed_files.txt
+
+          # Packages from release-please-config.json with at least one changed file.
+          packages=$(jq -c --rawfile changed changed_files.txt '
+            ($changed | split("\n")) as $files
+            | [.packages | keys[] as $p | select(any($files[]; startswith($p + "/"))) | $p]
+          ' .github/release-please-config.json)
+
+          echo "Changed packages: $packages"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: determine-changes
+    if: needs.determine-changes.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        path: ${{ fromJson(needs.determine-changes.outputs.packages) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./${{ matrix.path }}/Dockerfile
+          push: false

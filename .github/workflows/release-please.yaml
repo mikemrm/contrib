@@ -1,0 +1,153 @@
+---
+name: release-please
+
+# Release flow:
+#   1. A release PR is merged.
+#   2. release-please creates a *draft* GitHub release (and its tag, via force-tag-creation).
+#   3. Each released package's image is built and pushed.
+#   4. The draft release notes are updated with the published references.
+#   5. The release is published.
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      paths_released: ${{ steps.release.outputs.paths_released }}
+      results: ${{ toJson(steps.release.outputs) }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          token: ${{ secrets.MRBOTM_GITHUB_TOKEN }}
+          config-file: .github/release-please-config.json
+          manifest-file: .github/.release-please-manifest.json
+
+  release:
+    needs: release-please
+    if: needs.release-please.outputs.paths_released && needs.release-please.outputs.paths_released != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        path: ${{ fromJson(needs.release-please.outputs.paths_released) }}
+    env:
+      PACKAGE_PATH: ${{ matrix.path }}
+      TAG_NAME: ${{ fromJson(needs.release-please.outputs.results)[format('{0}--tag_name', matrix.path)] }}
+      VERSION: v${{ fromJson(needs.release-please.outputs.results)[format('{0}--version', matrix.path)] }}
+      IMAGE_REPO: ghcr.io/${{ github.repository }}/${{ matrix.path }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG_NAME }}
+
+      # release-please versions stay plain semver: build metadata (+x.y.z) in the git tag breaks
+      # release-please's tag parsing. The upstream version is instead appended at publish time,
+      # sourced from the package Dockerfile's `ARG UPSTREAM_VERSION=`.
+      - name: Determine published version
+        id: meta
+        run: |
+          upstream=$(sed -n 's/^ARG UPSTREAM_VERSION=//p' "${PACKAGE_PATH}/Dockerfile" | head -n1)
+          upstream="${upstream#v}"
+
+          tags="${IMAGE_REPO}:${VERSION}"
+          full_version="$VERSION"
+
+          if [ -n "$upstream" ]; then
+            full_version="${VERSION}+${upstream}"
+            # '+' isn't valid in OCI tags; '_' is the usual substitute (same as Helm).
+            tags="${IMAGE_REPO}:${VERSION}_${upstream}"$'\n'"${tags}"
+          fi
+
+          {
+            echo "upstream=$upstream"
+            echo "full_version=$full_version"
+            echo 'tags<<EOF'
+            echo "$tags"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: mrbotm
+          password: ${{ secrets.MRBOTM_GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./${{ env.PACKAGE_PATH }}/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.url=https://github.com/${{ github.repository }}/tree/${{ env.TAG_NAME }}/${{ env.PACKAGE_PATH }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.full_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Update release notes
+        env:
+          GH_TOKEN: ${{ secrets.MRBOTM_GITHUB_TOKEN }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          IMAGE: ${{ env.IMAGE_REPO }}:${{ env.VERSION }}
+          IMAGE_DIGEST: ${{ env.IMAGE_REPO }}@${{ steps.build.outputs.digest }}
+          UPSTREAM_VERSION: ${{ steps.meta.outputs.upstream }}
+          FULL_VERSION: ${{ steps.meta.outputs.full_version }}
+        run: |
+          marker='<!-- published-artifacts -->'
+
+          # Drop any previously appended section so re-runs stay idempotent.
+          gh release view "$TAG_NAME" --json body --jq '.body' \
+            | sed "/^${marker}\$/,\$d" > release_notes.md
+
+          {
+            echo "$marker"
+            echo
+
+            if [ -n "$UPSTREAM_VERSION" ]; then
+              echo "**Version:** \`${FULL_VERSION}\` (upstream \`${UPSTREAM_VERSION}\`)"
+              echo
+            fi
+
+            echo '## Container Images'
+            echo
+            while read -r tag; do
+              echo "- \`${tag}\`"
+            done <<<"$TAGS"
+            echo "- \`${IMAGE_DIGEST}\`"
+            echo
+            echo '```shell'
+            echo "docker pull ${IMAGE}"
+            echo '```'
+
+            # Packages may provide usage examples. ${IMAGE}, ${IMAGE_DIGEST} and ${VERSION} are substituted.
+            if [ -f "${PACKAGE_PATH}/release-notes.md" ]; then
+              echo
+              envsubst '${IMAGE} ${IMAGE_DIGEST} ${VERSION}' < "${PACKAGE_PATH}/release-notes.md"
+            fi
+          } >> release_notes.md
+
+          # The title is display-only; release-please matches releases by tag, not title.
+          gh release edit "$TAG_NAME" --title "${PACKAGE_PATH} ${FULL_VERSION}" --notes-file release_notes.md
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.MRBOTM_GITHUB_TOKEN }}
+        run: gh release edit "$TAG_NAME" --draft=false
