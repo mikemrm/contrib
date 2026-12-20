@@ -1,5 +1,5 @@
 # renovate: datasource=docker packageName=ghcr.io/element-hq/synapse versioning=semver
-ARG UPSTREAM_VERSION=v1.166.0
+ARG UPSTREAM_VERSION=v1.167.1
 
 FROM ghcr.io/element-hq/synapse:${UPSTREAM_VERSION}
 
