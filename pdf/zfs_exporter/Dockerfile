@@ -5,7 +5,7 @@ ARG UPSTREAM_VERSION=v2.5.2
 
 RUN apk add git && go install github.com/pdf/zfs_exporter/v2@${UPSTREAM_VERSION}
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add zfs
 
