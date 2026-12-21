@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/mikemrm/contrib/compare/pdf/zfs_exporter@v0.2.1...pdf/zfs_exporter@v0.2.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** update alpine docker tag to v3.25 ([#23](https://github.com/mikemrm/contrib/issues/23)) ([40e94dd](https://github.com/mikemrm/contrib/commit/40e94ddce32bf8bfd6e6f3119b6c0b2a31b8482b))
+
 ## [0.2.1](https://github.com/mikemrm/contrib/compare/pdf/zfs_exporter@v0.2.0...pdf/zfs_exporter@v0.2.1) (2026-11-28)
 
 
